@@ -1,0 +1,2 @@
+# Librerías requeridas para compilar unidad_esp32 en Wokwi / Arduino IDE
+LoRa

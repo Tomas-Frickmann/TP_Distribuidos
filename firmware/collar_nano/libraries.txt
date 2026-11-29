@@ -1,0 +1,3 @@
+# Librerías requeridas para compilar collar_nano en Wokwi / Arduino IDE
+TinyGPSPlus
+LoRa

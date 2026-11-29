@@ -1,0 +1,25 @@
+# Dependencias y builds
+node_modules/
+dist/
+.next/
+out/
+build/
+coverage/
+*.tsbuildinfo
+
+# Variables de entorno y secretos (solo .env.example va en git)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Bases de datos locales y logs
+backend/data/
+*.sqlite
+*.log
+
+# Editores y OS
+.vscode/
+.clangd
+.DS_Store
+Thumbs.db
