@@ -24,6 +24,8 @@ function normalizeSpecies(species?: string): PetFormValues['species'] {
 
 export function PetFormModal({ open, initialPet, onClose, onSubmit }: PetFormModalProps) {
   const [serverError, setServerError] = useState<string | null>(null);
+  const [showPhotoHelp, setShowPhotoHelp] = useState(false);
+  const [previewFailedUrl, setPreviewFailedUrl] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -37,7 +39,7 @@ export function PetFormModal({ open, initialPet, onClose, onSubmit }: PetFormMod
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
-      <div className="register-paper pet-form-modal w-full max-w-md shadow-2xl">
+      <div className="register-paper pet-form-modal max-h-[90vh] w-full max-w-md overflow-y-auto shadow-2xl">
         <h2 className="text-lg font-bold tracking-tight text-slate-900">
           {initialPet ? 'Editar mascota' : 'Nueva mascota'}
         </h2>
@@ -70,8 +72,13 @@ export function PetFormModal({ open, initialPet, onClose, onSubmit }: PetFormMod
             }
           }}
         >
-          {({ errors, touched, isSubmitting }) => (
-            <Form className="mt-4 space-y-3.5" noValidate>
+          {({ values, errors, touched, isSubmitting }) => {
+            const trimmedPhoto = values.photoUrl?.trim() ?? '';
+            const hasValidPhotoPrefix = /^https?:\/\/.+/i.test(trimmedPhoto);
+            const previewFailed = previewFailedUrl === trimmedPhoto;
+
+            return (
+              <Form className="mt-4 space-y-3.5" noValidate>
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Nombre *</label>
                 <Field
@@ -138,9 +145,56 @@ export function PetFormModal({ open, initialPet, onClose, onSubmit }: PetFormMod
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  URL de foto (opcional)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    URL de foto (opcional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowPhotoHelp((prev) => !prev)}
+                    className="text-[11px] font-bold text-[#087da8] hover:underline"
+                  >
+                    {showPhotoHelp ? 'Ocultar ayuda ▲' : '¿Cómo pongo una foto? ▾'}
+                  </button>
+                </div>
+
+                {showPhotoHelp && (
+                  <div className="mt-2 space-y-1.5 rounded-xl border border-[#d6c39b] bg-[#fffdf7] p-3 text-[11px] leading-relaxed text-[#594331]">
+                    <p className="font-bold text-[#3e2b21]">Dos formas rápidas de cargar una foto:</p>
+                    <ol className="list-decimal space-y-1 pl-4">
+                      <li>
+                        <strong>Foto tuya (PC o celular):</strong> subila gratis en{' '}
+                        <a
+                          href="https://imgbb.com"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-[#087da8] underline"
+                        >
+                          imgbb.com
+                        </a>{' '}
+                        o{' '}
+                        <a
+                          href="https://postimages.org"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-[#087da8] underline"
+                        >
+                          postimages.org
+                        </a>{' '}
+                        y copiá el <strong>Enlace directo</strong> (termina en <code>.jpg</code>,{' '}
+                        <code>.png</code> o <code>.webp</code>).
+                      </li>
+                      <li>
+                        <strong>Foto de internet:</strong> clic derecho sobre la imagen →{' '}
+                        <strong>&quot;Copiar dirección de imagen&quot;</strong> y pegala abajo.
+                      </li>
+                    </ol>
+                    <p className="text-[10px] text-[#76634f]">
+                      Si dejás el campo vacío, se muestra una ilustración por defecto.
+                    </p>
+                  </div>
+                )}
+
                 <Field
                   name="photoUrl"
                   type="url"
@@ -156,6 +210,29 @@ export function PetFormModal({ open, initialPet, onClose, onSubmit }: PetFormMod
                   component="p"
                   className="mt-1 text-[11px] font-medium text-rose-600"
                 />
+
+                {hasValidPhotoPrefix && !errors.photoUrl && (
+                  <div className="mt-2 flex items-center gap-3 rounded-xl border border-[#e5d5b3] bg-[#fffdf7] p-2">
+                    {!previewFailed ? (
+                      <>
+                        <img
+                          src={trimmedPhoto}
+                          alt="Vista previa de la mascota"
+                          onError={() => setPreviewFailedUrl(trimmedPhoto)}
+                          className="h-12 w-12 shrink-0 rounded-lg border border-[#d6c39b] object-cover"
+                        />
+                        <p className="text-[11px] font-medium text-emerald-700">
+                          Vista previa lista. ¡La foto carga bien!
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-[11px] font-medium text-amber-800">
+                        No se pudo cargar esa imagen. Verificá que hayas pegado el{' '}
+                        <strong>enlace directo</strong> a la foto (no el de la página web).
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {serverError && (
@@ -180,8 +257,9 @@ export function PetFormModal({ open, initialPet, onClose, onSubmit }: PetFormMod
                   {isSubmitting ? 'Guardando...' : 'Guardar'}
                 </button>
               </div>
-            </Form>
-          )}
+              </Form>
+            );
+          }}
         </Formik>
       </div>
     </div>

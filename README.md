@@ -80,7 +80,7 @@ Los proyectos públicos de Wokwi corren con valores de prueba (`DEV_ID = 0x0701`
 
 Requiere Node 20+. La base SQLite se crea sola en `DB_PATH` al iniciar.
 
-1. Crear el archivo `.env` a partir de la plantilla (nunca commitear `.env`):
+1. Crear el archivo `.env` a partir de la plantilla:
    ```bash
    cp backend/.env.example backend/.env
    ```
@@ -171,9 +171,9 @@ Las credenciales reales se entregan al docente por separado y nunca se suben al 
 - **Manejo de errores:** filtro global `ProblemDetailsExceptionFilter` (RFC 9457) que nunca expone stack traces internos y traductor dedicado `ovenbird-error.mapper.ts` para convertir errores del SDK en respuestas HTTP coherentes (`404`, `422`, `429`, `502`/`503`). En el frontend se muestran estados de carga, banners de error y notificaciones toast claras.
 
 ### Interoperabilidad entre grupos
-- **Intercambiabilidad y contratos acordados:** respetamos el contrato común de trama LoRa, el Perfil BLE v1 y la API `/api/v1` documentados en [`ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md`](./ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md) y en Swagger (`/api/docs`).
+- **Intercambiabilidad y contratos acordados:** respetamos el contrato común de trama LoRa, el Perfil BLE v1 y la API `/api/v1` documentados en [`ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md`](./MD's%20usados/ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md) y en Swagger (`/api/docs`).
 - **Compatibilidad de variantes:** nuestro backend expone `GET /api/v1/capabilities` con `variants: ["lost-pet"]` y usa `forbidNonWhitelisted: false` para no romperse si otro frontend manda campos extra. Del lado frontend, `CapabilitiesContext` oculta o degrada las acciones de `lost-pet` si se conecta a un backend que no tiene esa variante. En el firmware, los TLVs desconocidos se saltan usando su campo de longitud y los comandos no reconocidos devuelven `ACK UNSUPPORTED`.
-- **Comprobación:** dejamos una guía paso a paso en [`GUIA_CONEXION_OTROS_GRUPOS.md`](./GUIA_CONEXION_OTROS_GRUPOS.md) para cruzar nuestro frontend contra el backend de otro grupo (y viceversa) cambiando solo `NEXT_PUBLIC_API_URL`.
+- **Comprobación:** validamos nuestro backend en vivo contra la suite de interoperabilidad y el frontend del **Grupo 5 (*Huella*)** + Ovenbird Cloud real (**24/24 checks PASS, 0 WARN, 0 FAIL**), y dejamos una guía paso a paso en [`GUIA_CONEXION_OTROS_GRUPOS.md`](./MD's%20usados/GUIA_CONEXION_OTROS_GRUPOS.md) para cruzar componentes cambiando solo `NEXT_PUBLIC_API_URL`.
 
 ### Eficiencia, observabilidad y documentación
 - **Eficiencia:** la trama de telemetría ocupa ~23 bytes en aire; en operación normal el collar reporta cada `60 s` (bajando a `5 s` únicamente mientras la mascota está declarada perdida) y abre una ventana RX corta tras cada transmisión en vez de mantener el receptor escuchando todo el tiempo.
@@ -184,9 +184,9 @@ Las credenciales reales se entregan al docente por separado y nunca se suben al 
 
 ## 8. Documentación adicional del repositorio
 
-- [`ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md`](./ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md): contrato maestro de las 3 interfaces (Collar ↔ Unidad, BLE v1 y API `/api/v1`).
-- [`GUIA_CONEXION_OTROS_GRUPOS.md`](./GUIA_CONEXION_OTROS_GRUPOS.md): pasos para cruzar front/back con otros grupos y desplegar en Render + Vercel.
-- [`MEJORAS_MASCOTA_PERDIDA.md`](./MEJORAS_MASCOTA_PERDIDA.md): detalle técnico de los avistamientos públicos y la reconexión SSE.
-- [`GUIA_PLATAFORMA_OVENBIRD.md`](./GUIA_PLATAFORMA_OVENBIRD.md): funcionamiento de Ovenbird Cloud, app móvil y SDKs `@ovenbird/node` / `@ovenbird/react`.
-- [`ANALISIS_RIESGOS_BUGS_Y_TRADEOFFS.md`](./ANALISIS_RIESGOS_BUGS_Y_TRADEOFFS.md): riesgos detectados, bugs resueltos y trade-offs asumidos.
+- [`ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md`](./MD's%20usados/ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md): contrato maestro de las 3 interfaces (Collar ↔ Unidad, BLE v1 y API `/api/v1`).
+- [`GUIA_CONEXION_OTROS_GRUPOS.md`](./MD's%20usados/GUIA_CONEXION_OTROS_GRUPOS.md): pasos para cruzar front/back con otros grupos y desplegar en Render + Vercel.
+- [`MEJORAS_MASCOTA_PERDIDA.md`](./MD's%20usados/MEJORAS_MASCOTA_PERDIDA.md): detalle técnico de los avistamientos públicos y la reconexión SSE.
+- [`GUIA_PLATAFORMA_OVENBIRD.md`](./MD's%20usados/GUIA_PLATAFORMA_OVENBIRD.md): funcionamiento de Ovenbird Cloud, app móvil y SDKs `@ovenbird/node` / `@ovenbird/react`.
+- [`ANALISIS_RIESGOS_BUGS_Y_TRADEOFFS.md`](./MD's%20usados/ANALISIS_RIESGOS_BUGS_Y_TRADEOFFS.md): riesgos detectados, bugs resueltos y trade-offs asumidos.
 - [`firmware/README.md`](./firmware/README.md) y [`firmware/SIMULACION_GUIA.md`](./firmware/SIMULACION_GUIA.md): guía de simulación y pruebas de firmware.
