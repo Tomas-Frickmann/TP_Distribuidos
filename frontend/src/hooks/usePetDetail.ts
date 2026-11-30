@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { lostPetApi, petsApi } from '@/lib/endpoints';
-import type { Pet } from '@/types/api';
+import type { DeclareLostInput, Pet } from '@/types/api';
 import { petsKeys } from './usePets';
 
 export function usePetDetail(petId: string | undefined, enabled = true) {
@@ -26,7 +26,7 @@ export function useActiveLostReport(petId: string | undefined, enabled = false) 
 export function useDeclareLostMutation(petId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => lostPetApi.declareLost(petId),
+    mutationFn: (input?: DeclareLostInput) => lostPetApi.declareLost(petId, input),
     onSuccess: async (res) => {
       queryClient.setQueryData<Pet | undefined>(petsKeys.detail(petId), (prev) =>
         prev ? { ...prev, isLost: true } : prev,
@@ -35,6 +35,7 @@ export function useDeclareLostMutation(petId: string) {
         publicToken: res.publicToken,
         publicUrl: res.publicUrl,
         startedAt: res.startedAt,
+        shareContactPhone: res.shareContactPhone,
         sightings: [],
       });
       await queryClient.invalidateQueries({ queryKey: petsKeys.all });

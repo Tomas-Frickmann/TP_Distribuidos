@@ -1,6 +1,6 @@
 # Guía de Simulación y Pruebas del Firmware (Wokwi y Hardware Real)
 
-Esta guía resume cómo cargar y probar **Collar (`collar_nano`)** y **Unidad (`unidad_esp32`)** conforme a [ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md](../ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md).
+Esta guía resume cómo cargar y probar **Collar (`collar_nano`)** y **Unidad (`unidad_esp32`)** conforme a [ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md](../MD's%20usados/ESPECIFICACION_INTEROPERABILIDAD_COMPLETA.md).
 
 ---
 

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { RateLimitGuard } from '../common/guards/rate-limit.guard.js';
 import { PetsModule } from '../pets/pets.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { LostPetReportEntity } from './entities/lost-pet-report.entity.js';
@@ -16,7 +17,7 @@ import { LostPetService } from './lost-pet.service.js';
     UsersModule,
   ],
   controllers: [LostPetController],
-  providers: [LostPetRepository, LostPetService, LostPetReconnectListener],
+  providers: [LostPetRepository, LostPetService, LostPetReconnectListener, RateLimitGuard],
   exports: [LostPetService],
 })
 export class LostPetModule {}

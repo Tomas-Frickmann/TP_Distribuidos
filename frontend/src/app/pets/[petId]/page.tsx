@@ -39,6 +39,7 @@ export default function PetDetailPage() {
 
   const [pairingOpen, setPairingOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [shareContactPhone, setShareContactPhone] = useState(true);
 
   const {
     data: pet,
@@ -81,7 +82,7 @@ export default function PetDetailPage() {
   const handleDeclareLost = async () => {
     if (!pet) return;
     try {
-      const res = await declareLostMutation.mutateAsync();
+      const res = await declareLostMutation.mutateAsync({ shareContactPhone });
       if (res.collarCommandSent === false) {
         showToast(
           'Mascota declarada perdida y enlace activo. El collar no confirmó el comando de 5s.',
@@ -271,34 +272,52 @@ export default function PetDetailPage() {
                   {togglingLost ? 'Procesando...' : '¡La encontré!'}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleDeclareLost}
-                  disabled={togglingLost}
-                  className="pet-danger-button"
-                >
-                  {togglingLost ? 'Activando...' : 'Declarar Mascota Perdida'}
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#594331]">
+                    <input
+                      type="checkbox"
+                      checked={shareContactPhone}
+                      onChange={(e) => setShareContactPhone(e.target.checked)}
+                      className="h-4 w-4 rounded border-[#b8a47d] text-[#079bd3] focus:ring-[#079bd3]"
+                    />
+                    Mostrar mi teléfono en el enlace público
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleDeclareLost}
+                    disabled={togglingLost}
+                    className="pet-danger-button"
+                  >
+                    {togglingLost ? 'Activando...' : 'Declarar Mascota Perdida'}
+                  </button>
+                </div>
               )}
             </div>
           </div>
 
           {lostUrl && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e9aaa2] bg-[#fffdf7] px-3.5 py-2.5">
-              <Link
-                href={lostUrl}
-                target="_blank"
-                className="truncate text-xs font-mono font-semibold text-rose-700 underline"
-              >
-                {lostUrl}
-              </Link>
-              <button
-                type="button"
-                onClick={handleCopyUrl}
-                className="register-submit dashboard-compact-button px-3.5 text-xs"
-              >
-                Copiar enlace
-              </button>
+            <div className="mt-4 space-y-1.5 rounded-xl border border-[#e9aaa2] bg-[#fffdf7] px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Link
+                  href={lostUrl}
+                  target="_blank"
+                  className="truncate text-xs font-mono font-semibold text-rose-700 underline"
+                >
+                  {lostUrl}
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleCopyUrl}
+                  className="register-submit dashboard-compact-button px-3.5 text-xs"
+                >
+                  Copiar enlace
+                </button>
+              </div>
+              {activeLost?.shareContactPhone === false && (
+                <p className="text-[11px] font-medium text-[#76634f]">
+                  Tu teléfono está oculto en este enlace público (solo podés recibir avistamientos).
+                </p>
+              )}
             </div>
           )}
 

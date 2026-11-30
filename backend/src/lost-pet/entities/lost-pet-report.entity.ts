@@ -29,6 +29,9 @@ export class LostPetReportEntity {
   @CreateDateColumn()
   startedAt!: Date;
 
+  @Column({ default: true })
+  shareContactPhone!: boolean;
+
   @Column({ type: 'datetime', nullable: true })
   revokedAt!: Date | null;
 }

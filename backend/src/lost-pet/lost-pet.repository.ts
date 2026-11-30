@@ -30,14 +30,20 @@ export class LostPetRepository {
     petId: string;
     ownerId: string;
     publicToken: string;
+    shareContactPhone?: boolean;
   }): Promise<LostPetReportEntity> {
     const entity = this.repo.create({
       petId: data.petId,
       ownerId: data.ownerId,
       publicToken: data.publicToken,
+      shareContactPhone: data.shareContactPhone ?? true,
       revokedAt: null,
     });
     return this.repo.save(entity);
+  }
+
+  saveReport(report: LostPetReportEntity): Promise<LostPetReportEntity> {
+    return this.repo.save(report);
   }
 
   async revokeAllForPet(petId: string, revokedAt: Date): Promise<void> {
@@ -71,5 +77,9 @@ export class LostPetRepository {
       order: { createdAt: 'DESC' },
       take: limit,
     });
+  }
+
+  countSightingsByReportId(reportId: string): Promise<number> {
+    return this.sightingRepo.count({ where: { reportId } });
   }
 }

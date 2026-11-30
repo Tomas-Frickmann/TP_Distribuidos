@@ -97,8 +97,7 @@ export class DevicesService {
       const isAvailableInPairingWindow =
         earliestActiveCodeAt !== null &&
         (dev.createdAt >= earliestActiveCodeAt ||
-          (dev.lastSeenAt !== null && dev.lastSeenAt >= earliestActiveCodeAt) ||
-          dev.online);
+          (dev.lastSeenAt !== null && dev.lastSeenAt >= earliestActiveCodeAt));
 
       if (!isOwnedByUser && !isAvailableInPairingWindow) {
         continue;

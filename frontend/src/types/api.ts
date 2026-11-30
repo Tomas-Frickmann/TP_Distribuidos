@@ -99,12 +99,17 @@ export interface CapabilitiesResponse {
   variants: string[];
 }
 
+export interface DeclareLostInput {
+  shareContactPhone?: boolean;
+}
+
 export interface DeclareLostResponse {
   petId: string;
   isLost: true;
   publicToken: string;
   publicUrl: string;
   startedAt: string;
+  shareContactPhone?: boolean;
   collarCommandSent?: boolean;
 }
 
@@ -137,6 +142,7 @@ export interface ActiveLostPetResponse {
   publicToken: string;
   publicUrl: string;
   startedAt: string;
+  shareContactPhone?: boolean;
   sightings?: LostPetSighting[];
 }
 

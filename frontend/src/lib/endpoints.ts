@@ -5,6 +5,7 @@ import type {
   CapabilitiesResponse,
   CreatePetInput,
   CreateSightingInput,
+  DeclareLostInput,
   DeclareLostResponse,
   DeviceSummary,
   EmbedTokenResponse,
@@ -127,9 +128,10 @@ export const lostPetApi = {
   getActiveLost(petId: string): Promise<ActiveLostPetResponse> {
     return apiRequest<ActiveLostPetResponse>(`/pets/${encodeURIComponent(petId)}/lost`);
   },
-  declareLost(petId: string): Promise<DeclareLostResponse> {
+  declareLost(petId: string, body?: DeclareLostInput): Promise<DeclareLostResponse> {
     return apiRequest<DeclareLostResponse>(`/pets/${encodeURIComponent(petId)}/lost`, {
       method: 'POST',
+      ...(body ? { body: JSON.stringify(body) } : {}),
     });
   },
   resendAlert(petId: string): Promise<ResendAlertResponse> {

@@ -27,3 +27,13 @@ Documentación de las mejoras implementadas para responder al escenario en que e
 
 Se evaluó hacer un relay directo por HTTPS desde la Unidad ESP32 al recibir tramas de otros collares, pero se descartó sumar **Wi-Fi + TLS sobre BLE** en el microcontrolador debido al consumo de RAM, Flash y batería (sumado a que el perfil BLE v1 de Ovenbird es cerrado por diseño). Por eso se trasladó la colaboración estilo AirTag al celular de terceros mediante el enlace público `/lost/[token]` (costo cero en el firmware) y se utilizó **SSE (`events.subscribe`)** en el backend para reenviar la alerta al collar apenas vuelve a estar en línea.
 
+---
+
+## 4. Temporalidad del enlace público, privacidad y protección contra abuso
+
+* **Qué significa que el enlace sea "temporal":**
+  * **Enlace público (`publicToken`):** se genera con `randomBytes(24).toString('hex')` (192 bits de entropía). **No tiene vencimiento automático por reloj**; permanece activo durante todo el episodio de búsqueda para no romper enlaces difundidos en redes o mensajería, y se invalida inmediatamente al ejecutar `markFound()` (`DELETE /api/v1/pets/:petId/lost`, marcando `revokedAt`), tras lo cual las rutas públicas devuelven `404`.
+  * **Embed token de Ovenbird (`embedToken`):** se emite en `GET /api/v1/public/lost-pet/:token` con un **TTL fijo de 300 segundos** (5 minutos), de solo lectura y restringido exclusivamente al `deviceId` de esa mascota. Una vez revocado el reporte, no vuelven a emitirse nuevos `embedToken`.
+* **Privacidad opcional del dueño (`shareContactPhone`):** al declarar la pérdida (`POST /api/v1/pets/:petId/lost`), el dueño puede decidir mediante `shareContactPhone` (por defecto `true`) si muestra o no su teléfono en la página pública.
+* **Protección contra spam y abuso:** `RateLimitGuard` limita por IP (`5` reportes cada `10 min` en `POST /sightings` y `30` lecturas cada `1 min` en `GET /public/lost-pet/:token`), `LostPetService` impone un tope de `100` avistamientos por reporte activo (`429 SIGHTINGS_LIMIT_REACHED`) y bloquea envíos duplicados en la misma ubicación dentro de `60 s` (`409 DUPLICATE_SIGHTING`).
+

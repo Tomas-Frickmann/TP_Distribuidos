@@ -111,7 +111,7 @@ describe('DevicesService', () => {
     expect(res.meta.total).toBe(2);
   });
 
-  it('incluye dispositivos preexistentes online o vistos recientemente durante ventana activa y excluye los de otro usuario', async () => {
+  it('incluye dispositivos vistos recientemente durante ventana activa y excluye preexistentes solo online o de otro usuario', async () => {
     const codeCreatedAt = new Date('2026-11-22T12:00:00.000Z');
     petsRepo.findLinkedByOwner.mockResolvedValue([]);
     pairingCodesRepo.findActiveByUser.mockResolvedValue([{ createdAt: codeCreatedAt }]);
@@ -159,11 +159,8 @@ describe('DevicesService', () => {
 
     const res = await service.listDevices('user-1', 1, 20);
 
-    expect(res.data.map((d) => d.deviceId)).toEqual([
-      'dev-repaired-lastseen',
-      'dev-repaired-online',
-    ]);
-    expect(res.meta.total).toBe(2);
+    expect(res.data.map((d) => d.deviceId)).toEqual(['dev-repaired-lastseen']);
+    expect(res.meta.total).toBe(1);
   });
 
   it('genera embed-token usando todos los collares vinculados si el body viene vacío', async () => {

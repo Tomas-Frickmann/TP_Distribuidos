@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException,} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OvenbirdService } from '@ovenbird/node/nest';
 import { PetsRepository } from '../pets/pets.repository.js';
 import { PetsService } from '../pets/pets.service.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { CreateSightingDto } from './dto/create-sighting.dto.js';
+import { DeclareLostDto } from './dto/declare-lost.dto.js';
 import { LostPetSightingEntity } from './entities/lost-pet-sighting.entity.js';
 import { LostPetRepository } from './lost-pet.repository.js';
 
@@ -13,12 +14,17 @@ const LOST_REPORT_INTERVAL_S = 5;
 const LOST_FIND_ME_S = 5;
 const NORMAL_REPORT_INTERVAL_S = 60;
 const AUTO_RESEND_COOLDOWN_MS = 15_000;
+const MAX_SIGHTINGS_PER_REPORT = 100;
+const DUPLICATE_SIGHTING_WINDOW_MS = 60_000;
+const DUPLICATE_COORD_EPSILON = 0.0005;
 
 /**
  * Servicio de la variante Mascota Perdida (Grupo 7):
- * - Declara mascota perdida, intensifica tracking (5s) + find_me y genera link público temporal.
- * - Recibe avistamientos geolocalizados públicos y reenvía la alerta si el collar vuelve a rango.
- * - Al marcar como encontrada, revoca el link y normaliza el intervalo del collar (60s).
+ * - Declara mascota perdida, intensifica tracking (5s) + find_me y genera un enlace público
+ *   (`publicToken` de 24 bytes aleatorios) sin vencimiento automático: permanece activo hasta `markFound()`.
+ * - En cada consulta pública emite un `embedToken` de Ovenbird de corta duración (TTL = 300 s).
+ * - Recibe avistamientos geolocalizados públicos (con tope por reporte y anti-duplicados) y reenvía la alerta si el collar vuelve a rango.
+ * - Al marcar como encontrada (`markFound`), revoca el link inmediatamente y normaliza el intervalo del collar (60s).
  */
 @Injectable()
 export class LostPetService {
@@ -34,7 +40,7 @@ export class LostPetService {
     private readonly config: ConfigService,
   ) {}
 
-  async declareLost(petId: string, ownerId: string) {
+  async declareLost(petId: string, ownerId: string, dto?: DeclareLostDto) {
     const pet = await this.petsService.findOwnedOrThrow(petId, ownerId);
 
     // Idempotente: si ya tiene un reporte activo, reutiliza su token
@@ -45,7 +51,14 @@ export class LostPetService {
         petId: pet.id,
         ownerId,
         publicToken,
+        shareContactPhone: dto?.shareContactPhone ?? true,
       });
+    } else if (
+      dto?.shareContactPhone !== undefined &&
+      report.shareContactPhone !== dto.shareContactPhone
+    ) {
+      report.shareContactPhone = dto.shareContactPhone;
+      report = await this.lostPetRepo.saveReport(report);
     }
 
     if (!pet.isLost) {
@@ -67,6 +80,7 @@ export class LostPetService {
       publicToken: report.publicToken,
       publicUrl: this.buildPublicUrl(report.publicToken),
       startedAt: report.startedAt.toISOString(),
+      shareContactPhone: report.shareContactPhone ?? true,
       collarCommandSent,
     };
   }
@@ -89,6 +103,7 @@ export class LostPetService {
       publicToken: report.publicToken,
       publicUrl: this.buildPublicUrl(report.publicToken),
       startedAt: report.startedAt.toISOString(),
+      shareContactPhone: report.shareContactPhone ?? true,
       sightings: sightings.map((s) => this.toSightingDto(s, true)),
     };
   }
@@ -253,7 +268,8 @@ export class LostPetService {
       status,
       sightings: sightings.map((s) => this.toSightingDto(s, false)),
       ownerName: owner?.name,
-      contactPhone: owner?.phone ?? undefined,
+      contactPhone:
+        report.shareContactPhone === false ? undefined : (owner?.phone ?? undefined),
       deviceId: pet.deviceId ?? undefined,
       embedToken,
     };
@@ -273,6 +289,32 @@ export class LostPetService {
       throw new NotFoundException({
         message: 'La mascota ya no figura como perdida',
         code: 'LOST_PET_LINK_NOT_FOUND',
+      });
+    }
+
+    const currentCount = await this.lostPetRepo.countSightingsByReportId(report.id);
+    if (currentCount >= MAX_SIGHTINGS_PER_REPORT) {
+      throw new HttpException(
+        {
+          message: 'Este reporte alcanzó el límite máximo de avistamientos permitidos.',
+          code: 'SIGHTINGS_LIMIT_REACHED',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const recentSightings = await this.lostPetRepo.findSightingsByReportId(report.id, 20);
+    const now = Date.now();
+    const hasRecentDuplicate = recentSightings.some(
+      (s) =>
+        now - s.createdAt.getTime() < DUPLICATE_SIGHTING_WINDOW_MS &&
+        Math.abs(s.lat - dto.lat) < DUPLICATE_COORD_EPSILON &&
+        Math.abs(s.lon - dto.lon) < DUPLICATE_COORD_EPSILON,
+    );
+    if (hasRecentDuplicate) {
+      throw new ConflictException({
+        message: 'Ya se registró un avistamiento en esta ubicación hace unos instantes.',
+        code: 'DUPLICATE_SIGHTING',
       });
     }
 

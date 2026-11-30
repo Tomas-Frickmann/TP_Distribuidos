@@ -1,9 +1,18 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { OvenbirdService } from '@ovenbird/node/nest';
+import { IsNull, type Repository } from 'typeorm';
 import {
   buildPaginatedResponse,
   type PaginatedResponse,
 } from '../common/interfaces/paginated-response.interface.js';
+import { LostPetReportEntity } from '../lost-pet/entities/lost-pet-report.entity.js';
 import { mapOvenbirdError } from '../ovenbird/ovenbird-error.mapper.js';
 import { AssignDeviceDto, CreatePetDto, UpdatePetDto } from './dto/pets.dto.js';
 import { PetEntity } from './entities/pet.entity.js';
@@ -27,9 +36,14 @@ export interface PetResponseDto {
  */
 @Injectable()
 export class PetsService {
+  private readonly logger = new Logger(PetsService.name);
+
   constructor(
     private readonly petsRepo: PetsRepository,
     private readonly ovenbird: OvenbirdService,
+    @Optional()
+    @InjectRepository(LostPetReportEntity)
+    private readonly lostPetReportRepo?: Repository<LostPetReportEntity>,
   ) {}
 
   async list(ownerId: string, page: number, limit: number): Promise<PaginatedResponse<PetResponseDto>> {
@@ -85,6 +99,26 @@ export class PetsService {
 
   async remove(petId: string, ownerId: string): Promise<void> {
     const pet = await this.findOwnedOrThrow(petId, ownerId);
+
+    if (this.lostPetReportRepo) {
+      await this.lostPetReportRepo.update(
+        { petId: pet.id, revokedAt: IsNull() },
+        { revokedAt: new Date() },
+      );
+    }
+
+    if (pet.isLost && pet.deviceId) {
+      try {
+        await this.ovenbird.commands?.send(pet.deviceId, {
+          dps: { report_interval_s: 60 },
+        });
+      } catch (error) {
+        this.logger.warn(
+          `No se pudo normalizar el intervalo del collar al eliminar la mascota (petId=${pet.id}, deviceId=${pet.deviceId}): ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
     if (pet.deviceId) {
       pet.deviceId = null;
       await this.petsRepo.save(pet);

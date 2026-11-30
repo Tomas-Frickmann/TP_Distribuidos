@@ -12,15 +12,18 @@
 Sobre el flujo base obligatorio (cuentas de usuario, CRUD de mascotas, emparejamiento con código de 10 minutos, vínculo mascota-collar y mapa en vivo con estado de conexión y batería), implementamos el modo **Mascota Perdida** pensando también en qué pasa si el collar queda fuera del alcance LoRa del dueño:
 
 1. **Declarar mascota perdida (`POST /api/v1/pets/:petId/lost`):**
-   - Pasa la mascota a `isLost = true` y genera un enlace público temporal (`/lost/{token}`) con un token aleatorio de 48 caracteres hex.
+   - Pasa la mascota a `isLost = true` y genera un enlace público (`/lost/{token}`) con un token aleatorio de 192 bits (`randomBytes(24).toString('hex')`, 48 caracteres hex). Este enlace **no tiene vencimiento automático por reloj**: permanece activo mientras dure la búsqueda hasta que el dueño marca la mascota como encontrada.
+   - Acepta `{ shareContactPhone?: boolean }` (por defecto `true`) para que el dueño elija si desea mostrar o no su teléfono en la vista pública.
    - Manda a Ovenbird `{ report_interval_s: 5, find_me: 5 }` (que baja por la app y BLE a la Unidad ESP32 y de ahí por LoRa al Collar) para pasar el reporte de 60 s a 5 s y activar el buzzer/LED del collar.
 2. **Vista pública sin cuenta (`/lost/{token}` y `GET /api/v1/public/lost-pet/:token`):**
-   - Cualquiera que reciba el link (vecinos, redes sociales, etc.) puede ver la foto, los datos básicos de la mascota, el teléfono del dueño y el mapa en vivo usando un `embedToken` de corta duración (300 s) sin loguearse.
+   - Cualquiera que reciba el link (vecinos, redes sociales, etc.) puede ver la foto, los datos básicos de la mascota, el teléfono del dueño (solo si `shareContactPhone` está habilitado) y el mapa en vivo sin loguearse.
+   - Hay que distinguir dos ciclos de vida: el **enlace público (`publicToken`)** dura lo que dure el incidente (hasta `markFound()`), mientras que el **`embedToken` de Ovenbird** emitido en cada consulta tiene un **TTL automático de 300 s** (5 minutos, solo lectura y acotado a ese `deviceId`).
 3. **Avistamientos colaborativos y reconexión fuera de rango:**
    - Si el collar está sin señal o lejos de la Unidad del dueño, cualquier persona desde el enlace público puede cargar un avistamiento con su GPS del celular (`POST /api/v1/public/lost-pet/:token/sightings`). El teléfono de quien avisa se guarda pero solo se le muestra al dueño autenticado, nunca en la página pública.
+   - El endpoint público de avistamientos está protegido con rate limit por IP (máx. 5 envíos cada 10 minutos), bloqueo de duplicados en la misma ubicación dentro de 60 s y un tope de 100 avistamientos por reporte activo.
    - Además, el backend escucha eventos `device.online` de Ovenbird por SSE (`LostPetReconnectListener`). Si el collar estaba desconectado al declarar la pérdida y vuelve a entrar en rango, se le reenvía automáticamente el comando de `5 s + find_me` (y también hay un botón manual para reenviarlo).
 4. **Mascota encontrada (`DELETE /api/v1/pets/:petId/lost`):**
-   - Revoca el enlace público en el acto (pasa a responder `404`) y manda `{ report_interval_s: 60 }` para volver al intervalo normal y cuidar la batería del collar.
+   - Revoca el enlace público en el acto (`revokedAt != null`, por lo que `GET`/`POST` públicos pasan a responder `404` y no se emiten nuevos `embedToken`) y manda `{ report_interval_s: 60 }` para volver al intervalo normal y cuidar la batería del collar.
 
 ---
 
@@ -62,6 +65,28 @@ Los proyectos públicos de Wokwi corren con valores de prueba (`DEV_ID = 0x0701`
 
 ### A. Firmware (`firmware/collar_nano` y `firmware/unidad_esp32`)
 
+Estructura del firmware (sketches autocontenidos para Arduino IDE y Wokwi):
+
+```text
+firmware/
+├── collar_nano/               # Arduino Nano v3 (Collar de la Mascota)
+│   ├── collar_nano.ino        # Protocolo AA 55/CRC-16, capa Radio, NMEA + TinyGPS++, Watchdog
+│   ├── libraries.txt          # Dependencias para Wokwi (TinyGPSPlus, LoRa)
+│   └── diagram.json           # Buzzer en D8, LED en D7
+├── unidad_esp32/              # ESP32 (Unidad del Usuario / Gateway BLE)
+│   ├── unidad_esp32.ino       # Protocolo AA 55/CRC-16, capa Radio, cola >= 4, BLE v1, Watchdog
+│   ├── ble_profile.h          # Perfil GATT oficial Ovenbird v1 (ob.lora.unit)
+│   ├── ble-test-vectors.json  # Vectores oficiales de prueba BLE
+│   ├── test_vectors_runner.js # Verificador Node.js de los vectores BLE
+│   ├── libraries.txt          # Dependencias para Wokwi (LoRa)
+│   └── diagram.json           # LED en D2, Buzzer en D25
+└── SIMULACION_GUIA.md         # Guía de compilación, pruebas en Wokwi y vectores CRC-16
+```
+
+Ambos sketches encapsulan el transporte detrás de la interfaz `Radio`, seleccionable con `#define MODO_SIMULACION` al inicio de cada `.ino`:
+- **`MODO_SIMULACION = 1` (`RadioSim`):** envía y recibe **bytes crudos** de la trama binaria a `115200 bps, 8N1` (sin encabezados texto ni JSON) con re-sincronización `AA 55` / `CRC-16/CCITT-FALSE`.
+- **`MODO_SIMULACION = 0` (`RadioLoRa`):** configura el módulo SX1278 en `433.175 MHz`, `BW 125 kHz`, `SF7`, `CR 4/5`, `SyncWord 0x12`, `14 dBm`, preámbulo `8` y `LoRa.enableCrc()`. En la Unidad ESP32, activar `#define ACTIVAR_BLE 1` para levantar el servidor GATT `ob.lora.unit` hacia **Ovenbird Smart**.
+
 1. **En Wokwi (simulación):**
    - Collar: cargar `collar_nano.ino`, `diagram.json` y `libraries.txt`.
    - Unidad: cargar `unidad_esp32.ino`, `ble_profile.h`, `diagram.json` y `libraries.txt`.
@@ -75,31 +100,44 @@ Los proyectos públicos de Wokwi corren con valores de prueba (`DEV_ID = 0x0701`
    ```bash
    node firmware/unidad_esp32/test_vectors_runner.js
    ```
+   *(Verifica los 6 casos oficiales de `firmware/unidad_esp32/ble-test-vectors.json`).*
 
 ### B. Backend (`backend/`)
 
-Requiere Node 20+. La base SQLite se crea sola en `DB_PATH` al iniciar.
+Requiere **Node.js 20+** (probado en Node 22/24) y **npm 10+**. La base SQLite se crea sola en `DB_PATH` al iniciar.
 
 1. Crear el archivo `.env` a partir de la plantilla:
    ```bash
    cp backend/.env.example backend/.env
    ```
    Completar `OVENBIRD_CLIENT_ID`, `OVENBIRD_CLIENT_SECRET` y un `JWT_SECRET` de al menos 32 caracteres.
-2. Instalar dependencias y levantar en desarrollo:
+2. Instalar dependencias (incluye el SDK local `@ovenbird/node` en `backend/vendor/ovenbird-node-1.0.0.tgz`) y levantar en desarrollo o producción:
    ```bash
    cd backend
    npm install --legacy-peer-deps
+
+   # Desarrollo (watch)
    npm run start:dev
+
+   # Producción
+   npm run build
+   npm run start:prod
    ```
    *(El flag `--legacy-peer-deps` o el archivo `backend/.npmrc` es solo porque el proyecto usa NestJS 12 y el tarball `@ovenbird/node` declara `peerOptional` para Nest 10).*
 3. Endpoints disponibles:
    - API REST: `http://localhost:3001/api/v1`
    - Swagger UI: `http://localhost:3001/api/docs` (JSON en `/api/docs-json`)
-4. Correr tests automatizados (con el SDK de Ovenbird simulado y SQLite en memoria para E2E):
+4. Correr tests automatizados (con dobles —stubs y mocks— del SDK de Ovenbird y repositorios, y SQLite `:memory:` para E2E):
    ```bash
-   npm test          # 5 suites unitarias (32 tests)
+   npm test          # 6 suites unitarias (43 tests)
    npm run test:e2e  # flujo completo HTTP con Supertest
    ```
+   Cobertura de las suites unitarias:
+   - `AuthService` y `SqliteRefreshTokenStore` (registro, hash `scrypt`, login, rechazo 401/409, rotación y detección de reuso de refresh tokens).
+   - `PetsService` (paginación `{ data, meta }`, aislamiento por usuario, vinculación de dispositivo y revocación de reportes al eliminar).
+   - `DevicesService` (códigos de emparejamiento, filtrado estricto por ventana activa, emisión de `embed-token`).
+   - `LostPetService` (declarar pérdida con `report_interval_s: 5` y `find_me: 5`, enlace público, privacidad `shareContactPhone`, tope y anti-duplicados de avistamientos, revocación y vuelta a `60s`).
+   - `RateLimitGuard` (ventana deslizante por IP / `X-Forwarded-For` y header `Retry-After`).
 
 ### C. Frontend (`frontend/`)
 
@@ -140,6 +178,7 @@ Las credenciales reales se entregan al docente por separado y nunca se suben al 
 - **SQLite con TypeORM:** elegimos SQLite en lugar de levantar PostgreSQL aparte porque permite reproducir todo el backend en segundos con cero configuración extra y usar `:memory:` en los tests E2E. Como accedemos por repositorios TypeORM, migrar a Postgres solo cambia el driver en `AppModule`.
 - **JWT en `localStorage` + `Authorization: Bearer` (sin `middleware.ts` con cookies):** evaluamos proteger rutas con cookies HttpOnly y `middleware.ts` de Next.js, pero el contrato acordado entre grupos trabaja con `Authorization: Bearer` y frontends/backends en distintos dominios. Priorizamos que la interoperabilidad cross-group funcione sin fricción y mitigamos riesgo manteniendo access tokens cortos (`15m`), rotación de refresh tokens con detección de reuso persistida en SQLite y cero secretos de Ovenbird en el cliente.
 - **Avistamientos públicos en la web en vez de HTTPS desde el ESP32:** en lugar de sumar Wi-Fi + TLS dentro del ESP32 para retransmitir tramas ajenas (que dispararía el consumo de RAM, Flash y batería, además de salirse del Perfil BLE v1 cerrado), resolvimos la ayuda comunitaria cuando el collar está fuera de rango con el formulario GPS en `/lost/[token]` y el listener SSE `device.online` en el backend.
+- **Temporalidad del enlace público vs. `embedToken` de Ovenbird:** el término "enlace temporal" en nuestra variante refiere al **ciclo de vida del incidente de pérdida**, no a un vencimiento automático por reloj. Una búsqueda real puede extenderse horas o días, por lo que `publicToken` (`randomBytes(24).toString('hex')`) no caduca solo en medio de la búsqueda y se revoca explícitamente al ejecutar `markFound()` (`DELETE /api/v1/pets/:petId/lost`). En contraste, la credencial que da acceso al mapa en vivo de Ovenbird (`embedToken`) sí vence automáticamente a los **300 s**, acotando la ventana de exposición ante cada consulta pública.
 - **Arquitectura de 3 capas en el frontend:** separamos las llamadas HTTP en `src/lib/` (`api-client.ts` y `endpoints.ts`), el estado servidor/caché en `src/hooks/` usando **TanStack Query** (`useQuery`/`useMutation`), y la UI en `src/app/` y `src/components/`, con los formularios validados con **Formik + Zod** (`src/lib/schemas.ts`) y los Contexts (`Auth`, `Capabilities`, `Toast`) memoizados con `useMemo`/`useCallback`.
 
 ---
@@ -158,16 +197,16 @@ Las credenciales reales se entregan al docente por separado y nunca se suben al 
 
 ### Seguridad
 - **Secretos:** `OVENBIRD_CLIENT_SECRET` vive únicamente en el backend; el frontend solo recibe embed tokens efímeros emitidos por nuestro servidor. En `NODE_ENV=production`, el backend exige `JWT_SECRET` (mínimo 32 caracteres) y corta el arranque si falta. Ningún `.env` real está trackeado en git.
-- **Entradas no confiables:** en el backend todos los bodies y queries pasan por `ValidationPipe` con `class-validator` (`whitelist: true`, `transform: true`); en el frontend los formularios validan con esquemas Zod; en el firmware toda entrada LoRa/UART y BLE se valida por longitud, rango y CRC.
+- **Entradas no confiables:** en el backend todos los bodies y queries pasan por `ValidationPipe` con `class-validator` (`whitelist: true`, `transform: true`); los endpoints públicos de mascota perdida cuentan además con rate limiting por IP (`RateLimitGuard`), bloqueo de avistamientos duplicados en 60 s y tope de 100 registros por reporte; en el frontend los formularios validan con esquemas Zod; en el firmware toda entrada LoRa/UART y BLE se valida por longitud, rango y CRC.
 - **Acceso:** guard global de `@nestjs/authentication` con rutas públicas marcadas explícitamente (`@Public()`). Cada operación sobre mascotas verifica `ownerId` en el servidor (una mascota ajena devuelve `404 PET_NOT_FOUND` para no filtrar existencia) y los embed tokens solo incluyen dispositivos que pertenecen al usuario autenticado.
 - **Identidad de los dispositivos:** cada ESP32 deriva su `DEVICE_UID` y nombre BLE `OB-XXXX` de su propia dirección MAC Bluetooth, cada collar tiene su `DEV_ID = (grupo << 8) | collar`, y cada grupo opera en su tenant aislado de Ovenbird.
-- **Protección de la información:** las contraseñas se almacenan hasheadas con `scrypt` y salt aleatorio (`PasswordHasher`), los refresh tokens rotan en cada uso con detección de reuso en `SqliteRefreshTokenStore`, el contacto de vecinos que reportan avistamientos se oculta en la vista pública, y en despliegue productivo el tráfico va sobre HTTPS.
+- **Protección de la información:** las contraseñas se almacenan hasheadas con `scrypt` y salt aleatorio (`PasswordHasher`), los refresh tokens rotan en cada uso con detección de reuso en `SqliteRefreshTokenStore`, el dueño puede elegir si publica o no su teléfono (`shareContactPhone`, `true` por defecto), el contacto de vecinos que reportan avistamientos se oculta en la vista pública, y en despliegue productivo el tráfico va sobre HTTPS.
 
 ### Mantenibilidad y calidad
 - **Modularidad:** el backend está dividido por dominio (`auth`, `users`, `pets`, `devices`, `lost-pet`, `ovenbird`, `capabilities`) siguiendo `Controller → Service → Repository → DB`. El frontend separa `lib/`, `hooks/`, `context/`, `components/` y `app/`.
 - **Independencia:** en firmware, el transporte está encapsulado detrás de la interfaz `Radio` (`RadioLoRa` / `RadioSim`) y el GPS detrás de `TinyGPS++`. En backend, Ovenbird se inyecta mediante `OvenbirdService`, lo que permite reemplazarlo por mocks en los tests sin depender de red.
 - **Configurabilidad:** todos los parámetros de red, puertos, base de datos, JWT y Ovenbird salen de variables de entorno documentadas en `.env.example`; en el firmware los modos y pines están concentrados al inicio de cada `.ino`.
-- **Verificabilidad:** el backend cuenta con 32 tests unitarios Jest (`auth`, `sqlite-refresh-token.store`, `pets`, `devices`, `lost-pet`) y una suite E2E con Supertest (`backend/test/app.e2e-spec.ts`) que prueba el flujo completo desde registro hasta avistamiento y revocación. El perfil BLE se verifica con `test_vectors_runner.js` (6/6 PASS).
+- **Verificabilidad:** el backend cuenta con 43 tests unitarios Jest en 6 suites (`auth`, `sqlite-refresh-token.store`, `pets`, `devices`, `lost-pet`, `rate-limit.guard`) y una suite E2E con Supertest (`backend/test/app.e2e-spec.ts`) que prueba el flujo completo desde registro hasta avistamiento, rate limit, privacidad y revocación. El perfil BLE se verifica con `test_vectors_runner.js` (6/6 PASS).
 - **Manejo de errores:** filtro global `ProblemDetailsExceptionFilter` (RFC 9457) que nunca expone stack traces internos y traductor dedicado `ovenbird-error.mapper.ts` para convertir errores del SDK en respuestas HTTP coherentes (`404`, `422`, `429`, `502`/`503`). En el frontend se muestran estados de carga, banners de error y notificaciones toast claras.
 
 ### Interoperabilidad entre grupos
@@ -189,4 +228,4 @@ Las credenciales reales se entregan al docente por separado y nunca se suben al 
 - [`MEJORAS_MASCOTA_PERDIDA.md`](./MD's%20usados/MEJORAS_MASCOTA_PERDIDA.md): detalle técnico de los avistamientos públicos y la reconexión SSE.
 - [`GUIA_PLATAFORMA_OVENBIRD.md`](./MD's%20usados/GUIA_PLATAFORMA_OVENBIRD.md): funcionamiento de Ovenbird Cloud, app móvil y SDKs `@ovenbird/node` / `@ovenbird/react`.
 - [`ANALISIS_RIESGOS_BUGS_Y_TRADEOFFS.md`](./MD's%20usados/ANALISIS_RIESGOS_BUGS_Y_TRADEOFFS.md): riesgos detectados, bugs resueltos y trade-offs asumidos.
-- [`firmware/README.md`](./firmware/README.md) y [`firmware/SIMULACION_GUIA.md`](./firmware/SIMULACION_GUIA.md): guía de simulación y pruebas de firmware.
+- [`firmware/SIMULACION_GUIA.md`](./firmware/SIMULACION_GUIA.md): guía de simulación y pruebas de firmware.

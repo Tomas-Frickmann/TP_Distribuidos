@@ -180,4 +180,73 @@ describe('API REST E2E (Supertest + SQLite en memoria)', () => {
       .get(`/api/v1/public/lost-pet/${publicToken}`)
       .expect(404);
   });
+
+  it('protege POST /api/v1/public/lost-pet/:token/sightings con rate limit por IP y bloqueo de duplicados', async () => {
+    const regRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        email: 'rate-limit-owner@example.com',
+        password: 'Password123!',
+        name: 'Lucia',
+        phone: '+5491199998888',
+      })
+      .expect(201);
+
+    const accessToken = regRes.body.accessToken as string;
+    const petRes = await request(app.getHttpServer())
+      .post('/api/v1/pets')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ name: 'Milo', species: 'dog' })
+      .expect(201);
+
+    const lostRes = await request(app.getHttpServer())
+      .post(`/api/v1/pets/${petRes.body.id}/lost`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ shareContactPhone: false })
+      .expect(200);
+
+    const publicToken = lostRes.body.publicToken as string;
+    expect(lostRes.body.shareContactPhone).toBe(false);
+
+    const publicHiddenRes = await request(app.getHttpServer())
+      .get(`/api/v1/public/lost-pet/${publicToken}`)
+      .expect(200);
+
+    expect(publicHiddenRes.body.contactPhone).toBeUndefined();
+
+    for (let i = 0; i < 5; i += 1) {
+      await request(app.getHttpServer())
+        .post(`/api/v1/public/lost-pet/${publicToken}/sightings`)
+        .set('X-Forwarded-For', '203.0.113.10')
+        .send({
+          lat: -34.6 + i * 0.01,
+          lon: -58.38 + i * 0.01,
+          note: `Avistamiento ${i + 1}`,
+        })
+        .expect(201);
+    }
+
+    const throttledRes = await request(app.getHttpServer())
+      .post(`/api/v1/public/lost-pet/${publicToken}/sightings`)
+      .set('X-Forwarded-For', '203.0.113.10')
+      .send({
+        lat: -34.7,
+        lon: -58.48,
+      })
+      .expect(429);
+
+    expect(throttledRes.body.code).toBe('RATE_LIMIT_EXCEEDED');
+    expect(throttledRes.headers['retry-after']).toBeDefined();
+
+    const duplicateRes = await request(app.getHttpServer())
+      .post(`/api/v1/public/lost-pet/${publicToken}/sightings`)
+      .set('X-Forwarded-For', '203.0.113.11')
+      .send({
+        lat: -34.56,
+        lon: -58.34,
+      })
+      .expect(409);
+
+    expect(duplicateRes.body.code).toBe('DUPLICATE_SIGHTING');
+  });
 });
